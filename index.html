@@ -4,107 +4,111 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <title>輕機車導航 - 臺灣通用地圖版</title>
+    <title>輕機車導航 - 強制介面版</title>
     
-    <link rel="manifest" href="manifest.json">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script src="https://cdn.tailwindcss.com"></script>
     
     <style>
-        body { background-color: #121212; touch-action: none; }
-        #map { height: calc(100vh - 120px); width: 100%; }
-        /* 修正官方地圖版權宣告樣式的底色，以符合深色模式 */
-        .leaflet-control-attribution { background: rgba(18, 18, 18, 0.8) !important; color: #A0A0A0 !important; }
-        .leaflet-control-attribution a { color: #10B981 !important; }
+        /* 用最傳統的 CSS 寫死，確保輸入框絕對不會被地圖吃掉 */
+        body { background-color: #121212; color: #FFF; font-family: sans-serif; margin: 0; padding: 10px; }
+        
+        /* 控制面板區 */
+        .control-panel { 
+            background-color: #222; 
+            padding: 10px; 
+            border-radius: 8px; 
+            margin-bottom: 10px;
+            box-sizing: border-box;
+        }
+        
+        .header-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+        .title { margin: 0; font-size: 16px; color: #10B981; }
+        
+        /* 搜尋列排版 */
+        .search-row { display: flex; gap: 8px; }
+        .search-input { 
+            flex: 1; 
+            background-color: #000; 
+            color: #fff; 
+            border: 1px solid #444; 
+            padding: 8px; 
+            border-radius: 6px; 
+            font-size: 14px; 
+        }
+        .btn { 
+            background-color: #10B981; 
+            color: #000; 
+            border: none; 
+            padding: 8px 15px; 
+            border-radius: 6px; 
+            font-weight: bold; 
+            font-size: 14px; 
+            cursor: pointer;
+        }
+        .btn-gps { background-color: #3B82F6; color: #fff; }
+        
+        /* 地圖高度固定 */
+        #map { height: 500px; width: 100%; border-radius: 8px; }
     </style>
 </head>
-<body class="text-gray-100 p-2 font-sans select-none">
+<body>
 
-    <div class="flex justify-between items-center p-2 bg-gray-800 rounded-xl mb-2 border border-gray-700 shadow-lg">
-        <div>
-            <h1 class="text-base font-bold text-emerald-400 flex items-center gap-1">
-                🏍️ 輕機車導航 <span class="text-[10px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded border border-emerald-500/30">官方 Taiwan e-Map 源</span>
-            </h1>
-            <p id="gps-status" class="text-[10px] text-gray-400">請啟動 GPS 衛星追蹤...</p>
+    <div class="control-panel">
+        <div class="header-row">
+            <h1 class="title">🏍️ 輕機車離線導航</h1>
+            <button onclick="startGPS()" class="btn btn-gps">📍 定位</button>
         </div>
-        <button onclick="startGPS()" class="bg-emerald-500 hover:bg-emerald-600 active:scale-95 transition text-gray-900 font-bold px-4 py-2 rounded-lg text-xs">
-            📍 啟動定位
-        </button>
+        
+        <div class="search-row">
+            <input type="text" id="search-input" placeholder="輸入：中油、大溪 或 獅潭...">
+            <button onclick="searchOfflinePoints()" class="btn">搜尋</button>
+        </div>
     </div>
 
-    <div id="map" class="rounded-xl border border-gray-800 shadow-2xl"></div>
+    <div id="map"></div>
 
     <script>
-        // 1. 註冊 Service Worker 斷網快取控制幫手
-        if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('./sw.js')
-                .then(() => console.log('離線快取模組已就緒'))
-                .catch(err => console.log('Service Worker 註冊失敗:', err));
+        const map = L.map('map', { zoomControl: false }).setView([25.035, 121.500], 14);
+        L.tileLayer('https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}.png', { minZoom: 10, maxZoom: 18 }).addTo(map);
+
+        const offlineDatabase = [
+            { Name: "中油萬華站 (出發點附近)", Lat: 25.0315, Lng: 121.4982 },
+            { Name: "中油大溪站 (台3線大溪段)", Lat: 24.8711, Lng: 121.2945 },
+            { Name: "中油關西站 (台3線新竹段)", Lat: 24.7892, Lng: 121.1714 },
+            { Name: "全家獅潭店 (騎士經典休息點)", Lat: 24.5411, Lng: 120.9213 },
+            { Name: "中油獅潭站 (苗栗長途補給)", Lat: 24.5388, Lng: 120.9198 },
+            { Name: "中油卓蘭站 (準備進入台中)", Lat: 24.3122, Lng: 120.8251 },
+            { Name: "台中豐原火車站 (目的地終點附近)", Lat: 24.2519, Lng: 120.7231 }
+        ];
+
+        let searchMarker;
+        function searchOfflinePoints() {
+            const keyword = document.getElementById('search-input').value.trim();
+            if (!keyword) return alert("請輸入你想找的地名！");
+
+            const result = offlineDatabase.find(item => item.Name.includes(keyword));
+            if (result) {
+                map.setView([result.Lat, result.Lng], 16);
+                if (searchMarker) searchMarker.setLatLng([result.Lat, result.Lng]);
+                else searchMarker = L.marker([result.Lat, result.Lng]).addTo(map);
+                searchMarker.bindPopup(`<b>${result.Name}</b><br>導航目標點`).openPopup();
+            } else {
+                alert(`找不到包含「${keyword}」的點位。`);
+            }
         }
 
-        // 2. 初始化地圖（預設中心點設在台北市萬華區）
-        const map = L.map('map', { zoomControl: false }).setView([25.035, 121.500], 14);
-
-        // 3. 直接調用內政部國土測繪中心合法的線上台灣通用電子地圖 URL (標準 GoogleMapsCompatible 規範)
-        const taiwanEMapUrl = 'https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}.png';
-
-        // 4. 將官方圖資載入地圖引擎
-        L.tileLayer(taiwanEMapUrl, {
-            minZoom: 10,        // 限制最小層級，避免縮太小下載非必要圖資
-            maxZoom: 18,        // 官方地圖支援到非常精細的 18 層級（可看清巷弄與待轉區標線）
-            tileSize: 256,
-            zoomOffset: 0,
-            attribution: '© <a href="https://maps.nlsc.gov.tw/" target="_blank">內政部國土測繪中心</a>'
-        }).addTo(map);
-
         let userMarker;
-
-        // 5. 手機晶片純衛星 GPS 定位追蹤邏輯（斷網可用）
         function startGPS() {
-            if (!navigator.geolocation) {
-                alert("此裝置硬體不支援 GPS 定位");
-                return;
-            }
-
-            document.getElementById('gps-status').innerText = "正在與衛星晶片連線中...";
-
-            navigator.geolocation.watchPosition(
-                (position) => {
-                    const lat = position.coords.latitude;
-                    const lng = position.coords.longitude;
-                    const accuracy = Math.round(position.coords.accuracy);
-
-                    document.getElementById('gps-status').innerText = `衛星定位成功 (誤差 ±${accuracy}公尺)`;
-
-                    // 如果是第一次定位，建立藍色騎士定位點並放大地圖
-                    if (!userMarker) {
-                        userMarker = L.circleMarker([lat, lng], {
-                            radius: 8,
-                            fillColor: "#3B82F6",
-                            color: "#FFFFFF",
-                            weight: 2,
-                            fillOpacity: 1
-                        }).addTo(map);
-                        
-                        // 定位成功後，視圖自動切換到騎士當前位置，並放大到適合行車的 16 層級
-                        map.setView([lat, lng], 16); 
-                    } else {
-                        // 如果已經有定位點，跟隨騎士移動即時更新座標
-                        userMarker.setLatLng([lat, lng]);
-                    }
-                },
-                (error) => {
-                    document.getElementById('gps-status').innerText = "定位失敗，請確保已開啟手機「隱私權與定位服務」";
-                },
-                // 騎士行車高精度定位優化參數
-                { 
-                    enableHighAccuracy: true, // 強制開啟高精度晶片模式
-                    timeout: 10000,           // 10秒內未回應則觸報錯誤
-                    maximumAge: 0             // 不讀取暫存舊位置，強制抓即時新座標
-                }
-            );
+            if (!navigator.geolocation) return alert("不支援 GPS");
+            navigator.geolocation.watchPosition((pos) => {
+                const lat = pos.coords.latitude;
+                const lng = pos.coords.longitude;
+                if (!userMarker) {
+                    userMarker = L.circleMarker([lat, lng], { radius: 8, fillColor: "#3B82F6", color: "#FFF", weight: 2, fillOpacity: 1 }).addTo(map);
+                    map.setView([lat, lng], 16);
+                } else { userMarker.setLatLng([lat, lng]); }
+            }, (err) => { alert("定位失敗"); }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
         }
     </script>
 </body>
