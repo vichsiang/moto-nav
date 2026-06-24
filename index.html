@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>輕機車導航 - 臺灣通用地圖版</title>
+    
+    <link rel="manifest" href="manifest.json">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <style>
+        body { background-color: #121212; touch-action: none; }
+        #map { height: calc(100vh - 120px); width: 100%; }
+        /* 修正官方地圖版權宣告樣式的底色，以符合深色模式 */
+        .leaflet-control-attribution { background: rgba(18, 18, 18, 0.8) !important; color: #A0A0A0 !important; }
+        .leaflet-control-attribution a { color: #10B981 !important; }
+    </style>
+</head>
+<body class="text-gray-100 p-2 font-sans select-none">
+
+    <div class="flex justify-between items-center p-2 bg-gray-800 rounded-xl mb-2 border border-gray-700 shadow-lg">
+        <div>
+            <h1 class="text-base font-bold text-emerald-400 flex items-center gap-1">
+                🏍️ 輕機車導航 <span class="text-[10px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded border border-emerald-500/30">官方 Taiwan e-Map 源</span>
+            </h1>
+            <p id="gps-status" class="text-[10px] text-gray-400">請啟動 GPS 衛星追蹤...</p>
+        </div>
+        <button onclick="startGPS()" class="bg-emerald-500 hover:bg-emerald-600 active:scale-95 transition text-gray-900 font-bold px-4 py-2 rounded-lg text-xs">
+            📍 啟動定位
+        </button>
+    </div>
+
+    <div id="map" class="rounded-xl border border-gray-800 shadow-2xl"></div>
+
+    <script>
+        // 1. 註冊 Service Worker 斷網快取控制幫手
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('./sw.js')
+                .then(() => console.log('離線快取模組已就緒'))
+                .catch(err => console.log('Service Worker 註冊失敗:', err));
+        }
+
+        // 2. 初始化地圖（預設中心點設在台北市萬華區）
+        const map = L.map('map', { zoomControl: false }).setView([25.035, 121.500], 14);
+
+        // 3. 直接調用內政部國土測繪中心合法的線上台灣通用電子地圖 URL (標準 GoogleMapsCompatible 規範)
+        const taiwanEMapUrl = 'https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}.png';
+
+        // 4. 將官方圖資載入地圖引擎
+        L.tileLayer(taiwanEMapUrl, {
+            minZoom: 10,        // 限制最小層級，避免縮太小下載非必要圖資
+            maxZoom: 18,        // 官方地圖支援到非常精細的 18 層級（可看清巷弄與待轉區標線）
+            tileSize: 256,
+            zoomOffset: 0,
+            attribution: '© <a href="https://maps.nlsc.gov.tw/" target="_blank">內政部國土測繪中心</a>'
+        }).addTo(map);
+
+        let userMarker;
+
+        // 5. 手機晶片純衛星 GPS 定位追蹤邏輯（斷網可用）
+        function startGPS() {
+            if (!navigator.geolocation) {
+                alert("此裝置硬體不支援 GPS 定位");
+                return;
+            }
+
+            document.getElementById('gps-status').innerText = "正在與衛星晶片連線中...";
+
+            navigator.geolocation.watchPosition(
+                (position) => {
+                    const lat = position.coords.latitude;
+                    const lng = position.coords.longitude;
+                    const accuracy = Math.round(position.coords.accuracy);
+
+                    document.getElementById('gps-status').innerText = `衛星定位成功 (誤差 ±${accuracy}公尺)`;
+
+                    // 如果是第一次定位，建立藍色騎士定位點並放大地圖
+                    if (!userMarker) {
+                        userMarker = L.circleMarker([lat, lng], {
+                            radius: 8,
+                            fillColor: "#3B82F6",
+                            color: "#FFFFFF",
+                            weight: 2,
+                            fillOpacity: 1
+                        }).addTo(map);
+                        
+                        // 定位成功後，視圖自動切換到騎士當前位置，並放大到適合行車的 16 層級
+                        map.setView([lat, lng], 16); 
+                    } else {
+                        // 如果已經有定位點，跟隨騎士移動即時更新座標
+                        userMarker.setLatLng([lat, lng]);
+                    }
+                },
+                (error) => {
+                    document.getElementById('gps-status').innerText = "定位失敗，請確保已開啟手機「隱私權與定位服務」";
+                },
+                // 騎士行車高精度定位優化參數
+                { 
+                    enableHighAccuracy: true, // 強制開啟高精度晶片模式
+                    timeout: 10000,           // 10秒內未回應則觸報錯誤
+                    maximumAge: 0             // 不讀取暫存舊位置，強制抓即時新座標
+                }
+            );
+        }
+    </script>
+</body>
+</html>

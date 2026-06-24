@@ -1,0 +1,15 @@
+{
+  "name": "輕機車離線導航",
+  "short_name": "機車離線導",
+  "start_url": "index.html",
+  "display": "standalone",
+  "background_color": "#121212",
+  "theme_color": "#10B981",
+  "icons": [
+    {
+      "src": "https://cdn-icons-png.flaticon.com/512/3198/3198338.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
